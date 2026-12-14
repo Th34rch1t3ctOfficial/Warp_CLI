@@ -25,21 +25,34 @@ use ratatui::buffer::CellWidth;
 use ratatui::crossterm::queue;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::layout::Position;
+use ratatui::style::Color;
 
 use crate::elements::tui::TuiBuffer;
+
+/// Levels of the 6x6x6 color cube in the xterm 256-color palette (indices 16..=231).
+const XTERM_CUBE_LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
 
 /// Renders successive [`TuiBuffer`]s to a writer, emitting only the per-frame
 /// diff. Construct one per output target and reuse it across frames so it can
 /// track the previously painted buffer.
 pub struct TuiFrameRenderer {
     previous_buffer: Option<TuiBuffer>,
+    /// When false, RGB colors are mapped to the nearest xterm 256-color palette entry, since
+    /// terminals without 24-bit color support silently drop RGB SGR sequences.
+    truecolor: bool,
 }
 
 impl TuiFrameRenderer {
     pub fn new() -> Self {
         Self {
             previous_buffer: None,
+            truecolor: true,
         }
+    }
+
+    pub fn with_truecolor(mut self, truecolor: bool) -> Self {
+        self.truecolor = truecolor;
+        self
     }
 
     /// Forgets the previously drawn buffer so the next [`draw`](Self::draw)
@@ -59,6 +72,13 @@ impl TuiFrameRenderer {
         buffer: &TuiBuffer,
         cursor_position: Option<(u16, u16)>,
     ) -> io::Result<()> {
+        let downsampled;
+        let buffer = if self.truecolor {
+            buffer
+        } else {
+            downsampled = downsample_to_256_colors(buffer);
+            &downsampled
+        };
         let mut backend = CrosstermBackend::new(writer);
 
         // Group the whole frame into one synchronized update so the terminal
@@ -138,6 +158,69 @@ impl TuiFrameRenderer {
         Backend::flush(&mut backend)?;
         self.previous_buffer = Some(buffer.clone());
         Ok(())
+    }
+}
+
+/// Whether the host terminal advertises 24-bit color. `WARP_TUI_TRUECOLOR=0|1` overrides the
+/// detection, because `COLORTERM` is often not forwarded over SSH.
+pub fn terminal_supports_truecolor() -> bool {
+    if let Ok(value) = std::env::var("WARP_TUI_TRUECOLOR") {
+        return !matches!(value.trim(), "0" | "false" | "no" | "off");
+    }
+    let colorterm = std::env::var("COLORTERM").unwrap_or_default();
+    let term = std::env::var("TERM").unwrap_or_default();
+    matches!(colorterm.trim(), "truecolor" | "24bit") || term.contains("direct")
+}
+
+fn downsample_to_256_colors(buffer: &TuiBuffer) -> TuiBuffer {
+    let mut downsampled = buffer.clone();
+    for cell in &mut downsampled.content {
+        cell.fg = to_256_color(cell.fg);
+        cell.bg = to_256_color(cell.bg);
+    }
+    downsampled
+}
+
+fn to_256_color(color: Color) -> Color {
+    match color {
+        Color::Rgb(r, g, b) => Color::Indexed(rgb_to_xterm_256(r, g, b)),
+        other => other,
+    }
+}
+
+/// Picks the closer of the nearest color-cube entry and the nearest grayscale-ramp entry
+/// (indices 232..=255, levels 8 + 10 * i).
+pub(crate) fn rgb_to_xterm_256(r: u8, g: u8, b: u8) -> u8 {
+    let nearest_cube_index = |value: u8| {
+        XTERM_CUBE_LEVELS
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, level)| level.abs_diff(value))
+            .map_or(0, |(index, _)| index as u8)
+    };
+    let (ri, gi, bi) = (
+        nearest_cube_index(r),
+        nearest_cube_index(g),
+        nearest_cube_index(b),
+    );
+    let cube_rgb = (
+        XTERM_CUBE_LEVELS[ri as usize],
+        XTERM_CUBE_LEVELS[gi as usize],
+        XTERM_CUBE_LEVELS[bi as usize],
+    );
+
+    let average = (u16::from(r) + u16::from(g) + u16::from(b)) / 3;
+    let gray_index = (average.saturating_sub(3) / 10).min(23) as u8;
+    let gray_level = 8 + 10 * gray_index;
+
+    let distance = |(cr, cg, cb): (u8, u8, u8)| {
+        let d = |a: u8, b: u8| u32::from(a.abs_diff(b)).pow(2);
+        d(cr, r) + d(cg, g) + d(cb, b)
+    };
+    if distance((gray_level, gray_level, gray_level)) < distance(cube_rgb) {
+        232 + gray_index
+    } else {
+        16 + 36 * ri + 6 * gi + bi
     }
 }
 

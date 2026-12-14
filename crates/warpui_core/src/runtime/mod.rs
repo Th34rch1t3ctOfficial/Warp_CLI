@@ -197,7 +197,8 @@ impl<T: TuiView, R: TuiTerminal> TuiScreen<T, R> {
             window_id,
             root_view,
             presenter: TuiPresenter::new(),
-            renderer: TuiFrameRenderer::new(),
+            renderer: TuiFrameRenderer::new()
+                .with_truecolor(renderer::terminal_supports_truecolor()),
             terminal,
             focus_policy: TuiFocusPolicy::default(),
             click_tracker: ClickTracker::default(),

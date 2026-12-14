@@ -1,7 +1,7 @@
 use ratatui::buffer::CellWidth;
 use ratatui::style::{Color, Modifier};
 
-use super::TuiFrameRenderer;
+use super::{TuiFrameRenderer, rgb_to_xterm_256};
 use crate::elements::tui::{TuiBuffer, TuiBufferExt, TuiRect, TuiStyle};
 
 /// Builds a single-row buffer from `line`, sized to the line's column width.
@@ -274,4 +274,23 @@ fn cursor_is_shown_when_present_and_hidden_otherwise() {
     renderer.draw(&mut hidden, &buffer, None).unwrap();
     let hidden = String::from_utf8(hidden).unwrap();
     assert!(hidden.contains("\u{1b}[?25l"), "cursor should be hidden");
+}
+
+#[test]
+fn rgb_maps_to_nearest_xterm_256_entry() {
+    assert_eq!(rgb_to_xterm_256(0, 0, 0), 16);
+    assert_eq!(rgb_to_xterm_256(255, 255, 255), 231);
+    assert_eq!(rgb_to_xterm_256(255, 0, 0), 196);
+    assert_eq!(rgb_to_xterm_256(255, 135, 0), 208);
+    assert_eq!(rgb_to_xterm_256(128, 128, 128), 244);
+}
+
+#[test]
+fn renderer_without_truecolor_emits_indexed_colors() {
+    let mut buffer = line_buffer("x");
+    buffer[(0, 0)].set_fg(Color::Rgb(255, 0, 0));
+    let mut renderer = TuiFrameRenderer::new().with_truecolor(false);
+    let output = draw_to_string(&mut renderer, &buffer);
+    assert!(output.contains("38;5;196"), "{output:?}");
+    assert!(!output.contains("38;2;"), "{output:?}");
 }
