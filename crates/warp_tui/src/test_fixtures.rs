@@ -196,6 +196,12 @@ fn add_test_terminal_session_with_options(
                 ctx,
             )
         });
+        // Most session tests exercise the agent composer, so start them there rather than in the
+        // shell-first default.
+        view.update(ctx, |view, ctx| {
+            view.input_view
+                .update(ctx, |input, ctx| input.use_agent_mode_for_test(ctx));
+        });
         let manager = ctx.add_model(|_| {
             Box::new(TestTerminalManager(terminal_model)) as Box<dyn TerminalManagerTrait>
         });

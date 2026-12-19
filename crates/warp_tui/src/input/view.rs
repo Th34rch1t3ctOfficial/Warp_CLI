@@ -30,8 +30,8 @@ use warp::settings::AppEditorSettings;
 #[cfg(feature = "voice_input")]
 use warp::tui_export::UserWorkspaces;
 use warp::tui_export::{
-    AcceptSlashCommandOrSavedPrompt, BlocklistAIInputModel, InputType,
-    InputTypeAutoDetectionSource, LLMId, TuiMcpAction, TuiUpArrowHistoryItemKind,
+    AcceptSlashCommandOrSavedPrompt, BlocklistAIInputModel, InputTypeAutoDetectionSource, LLMId,
+    TuiMcpAction, TuiUpArrowHistoryItemKind,
 };
 use warp_editor::model::CoreEditorModel;
 use warpui::SingletonEntity as _;
@@ -525,11 +525,10 @@ impl TuiInputView {
         self.model.as_ref(ctx).content().as_ref(ctx).is_empty()
     }
 
-    /// Clears the input buffer, resets to the setting-derived agent mode, and
-    /// resets the viewport scroll.
+    /// Clears the input buffer, resets to the default shell mode, and resets the viewport scroll.
     pub fn clear(&mut self, ctx: &mut ViewContext<Self>) {
         self.model.update(ctx, |m, ctx| m.clear_buffer(ctx));
-        self.reset_to_default_agent_mode(ctx);
+        self.reset_to_default_mode(ctx);
         if self.vim_mode_enabled(ctx) {
             self.reset_vim_to_insert(ctx);
         }
@@ -1276,9 +1275,8 @@ impl TuiInputView {
         });
     }
 
-    /// Explicitly forces agent mode for the current buffer; any typed text is
-    /// preserved. Clearing or submitting the buffer resumes setting-derived
-    /// autodetection.
+    /// Explicitly forces agent mode for the current buffer; any typed text is preserved. Clearing
+    /// or submitting the buffer returns to the default shell mode.
     pub(crate) fn exit_shell_mode(&mut self, ctx: &mut ViewContext<Self>) {
         let is_input_buffer_empty = self.plain_text(ctx).is_empty();
         self.input_mode.clone().update(ctx, |input_mode, ctx| {
@@ -1307,19 +1305,31 @@ impl TuiInputView {
         });
     }
 
-    /// Restores the setting-derived agent-first mode while preserving the
-    /// current input buffer.
-    pub(crate) fn reset_to_default_agent_mode(&mut self, ctx: &mut ViewContext<Self>) {
+    #[cfg(test)]
+    pub(crate) fn use_agent_mode_for_test(&mut self, ctx: &mut ViewContext<Self>) {
         let is_autodetection_enabled = self
             .input_mode
             .as_ref(ctx)
             .is_autodetection_enabled_for_current_context(ctx);
         self.input_mode.clone().update(ctx, |input_mode, ctx| {
             if is_autodetection_enabled {
-                input_mode.enable_autodetection(InputType::AI, ctx);
+                input_mode.enable_autodetection(warp::tui_export::InputType::AI, ctx);
             } else {
                 input_mode.set_input_config(AI_LOCKED_CONFIG, true, None, ctx);
             }
+        });
+    }
+
+    /// Restores the default shell mode while preserving the current input buffer.
+    pub(crate) fn reset_to_default_mode(&mut self, ctx: &mut ViewContext<Self>) {
+        let is_input_buffer_empty = self.plain_text(ctx).is_empty();
+        self.input_mode.clone().update(ctx, |input_mode, ctx| {
+            input_mode.set_input_config(
+                SHELL_LOCKED_CONFIG,
+                is_input_buffer_empty,
+                Some(InputTypeAutoDetectionSource::ShellPrefix),
+                ctx,
+            );
         });
     }
 
@@ -1334,7 +1344,7 @@ impl TuiInputView {
         if !is_agent_controlled {
             return;
         }
-        self.reset_to_default_agent_mode(ctx);
+        self.reset_to_default_mode(ctx);
     }
 
     // ── Submit ────────────────────────────────────────────────────────────────

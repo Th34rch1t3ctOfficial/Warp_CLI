@@ -94,7 +94,7 @@ use crate::autoupdate::TuiAutoupdater;
 use crate::editor_element::TuiEditorAction;
 use crate::inline_menu::MAX_INLINE_MENU_ROWS;
 use crate::input::view::TuiInputAction;
-use crate::input_mode_policy::{AI_LOCKED_CONFIG, AI_UNLOCKED_CONFIG};
+use crate::input_mode_policy::{AI_LOCKED_CONFIG, SHELL_LOCKED_CONFIG};
 use crate::input_suggestions_mode::TuiInputSuggestionsMode;
 use crate::keybindings::{
     CONTEXTUAL_PLAN_TOGGLE_BINDING_NAME, KEYBOARD_ENHANCEMENT_AVAILABLE_FLAG,
@@ -1147,9 +1147,8 @@ fn nld_reset_only_unlocks_after_agent_control_and_not_on_user_edit() {
                 "user edits must not unlock an explicit Agent lock"
             );
 
-            // A lock installed for agent terminal control is reset when that
-            // control completes, which restores the first post-agent prompt to
-            // the setting-derived NLD state.
+            // A lock installed for agent terminal control is reset when that control completes,
+            // which returns the first post-agent prompt to the default shell mode.
             view.input_view.update(ctx, |input, ctx| {
                 input.lock_for_agent_control(ctx);
             });
@@ -1158,8 +1157,8 @@ fn nld_reset_only_unlocks_after_agent_control_and_not_on_user_edit() {
             });
             assert_eq!(
                 view.ai_input_model.as_ref(ctx).input_config(),
-                AI_UNLOCKED_CONFIG,
-                "agent-control completion should resume NLD"
+                SHELL_LOCKED_CONFIG,
+                "agent-control completion should return to shell mode"
             );
         });
     });
@@ -4070,6 +4069,10 @@ fn agent_controlled_alt_screen_keeps_output_and_composer_visible() {
             for character in "ALT SCREEN".chars() {
                 terminal_model.alt_screen_mut().input(character);
             }
+        });
+        view.update(&mut app, |view, ctx| {
+            view.input_view
+                .update(ctx, |input, ctx| input.lock_for_agent_control(ctx));
         });
 
         assert!(view.read(&app, |view, _| {

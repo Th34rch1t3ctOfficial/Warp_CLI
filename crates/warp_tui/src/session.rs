@@ -460,17 +460,26 @@ fn init(
                     ensure_terminal_session(&sessions_for_login, &root_for_login, ctx)
                 }
                 TuiLoginEvent::LoggedOut => {
-                    root_for_login.update(ctx, |root, ctx| root.show_auth(ctx));
-                    sessions_for_login.update(ctx, |sessions, ctx| sessions.clear(ctx));
+                    if is_login_required() {
+                        root_for_login.update(ctx, |root, ctx| root.show_auth(ctx));
+                        sessions_for_login.update(ctx, |sessions, ctx| sessions.clear(ctx));
+                    }
                 }
             });
-            if matches!(TuiLoginModel::as_ref(ctx).phase(), TuiLoginPhase::LoggedIn) {
-                // Already authenticated at mount: create the first session now.
+            if !is_login_required()
+                || matches!(TuiLoginModel::as_ref(ctx).phase(), TuiLoginPhase::LoggedIn)
+            {
                 ensure_terminal_session(&sessions, &root, ctx);
             }
         }
         Err(error) => handle_tui_driver_startup_error(error, ctx),
     }
+}
+
+/// The shell works without a Warp account, so the login screen is only shown when
+/// `WARP_TUI_LOGIN` is set (e.g. to sign in once for agent features).
+fn is_login_required() -> bool {
+    std::env::var_os("WARP_TUI_LOGIN").is_some()
 }
 
 fn handle_tui_driver_startup_error(error: TuiDriverStartupError, ctx: &mut AppContext) {
@@ -499,7 +508,8 @@ fn ensure_terminal_session(
 
     let resume_token = sessions.update(ctx, |sessions, _| sessions.take_resume_token());
     let window_id = root.window_id(ctx);
-    let handles_first_run_onboarding = resume_token.is_none();
+    let is_logged_in = matches!(TuiLoginModel::as_ref(ctx).phase(), TuiLoginPhase::LoggedIn);
+    let handles_first_run_onboarding = resume_token.is_none() && is_logged_in;
     let (_, surface) = TuiSessions::create_local_terminal_session(
         sessions,
         window_id,

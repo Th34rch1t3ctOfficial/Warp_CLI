@@ -678,7 +678,7 @@ pub(crate) enum TuiTerminalSessionAction {
 /// The authenticated terminal/session surface rendered inside [`RootTuiView`].
 pub(crate) struct TuiTerminalSessionView {
     transcript: ViewHandle<TuiTranscriptView>,
-    input_view: ViewHandle<TuiInputView>,
+    pub(crate) input_view: ViewHandle<TuiInputView>,
     attachment_bar: ViewHandle<TuiAttachmentBar>,
     inline_menus: Vec<TuiInlineMenu>,
     suggestions_mode: ModelHandle<TuiInputSuggestionsModeModel>,

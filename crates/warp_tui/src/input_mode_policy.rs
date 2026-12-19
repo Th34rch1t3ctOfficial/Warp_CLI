@@ -35,8 +35,8 @@ fn config_on_autodetection_setting_changed(
     current: InputConfig,
     is_autodetection_enabled: bool,
 ) -> Option<InputConfig> {
-    // Keep the explicit `!` override until the user exits it. Other states
-    // return to the setting-derived, agent-first default.
+    // Shell is the default and stays put; only an agent prompt the user opted into follows the
+    // setting.
     (current != SHELL_LOCKED_CONFIG)
         .then(|| agent_config_for_autodetection(is_autodetection_enabled))
 }
@@ -47,14 +47,14 @@ pub(crate) fn is_shell_mode(input_mode: &BlocklistAIInputModel) -> bool {
     input_mode.input_type() == InputType::Shell
 }
 
-/// TUI input-mode policy: the input is agent-first, with autodetection driven
-/// by the shared AI setting. Conversation transitions do not rewrite the mode;
-/// explicit user actions may still lock the input to Agent or Shell.
+/// TUI input-mode policy: the input is shell-first; the agent is reached explicitly (Escape or
+/// Backspace at the start of the shell input) for a single prompt. Conversation transitions do
+/// not rewrite the mode.
 pub(crate) struct TuiInputModePolicy;
 
 impl InputModePolicy for TuiInputModePolicy {
-    fn initial_config(&self, app: &AppContext) -> InputConfig {
-        agent_config_for_autodetection(AISettings::as_ref(app).is_ai_autodetection_enabled(app))
+    fn initial_config(&self, _app: &AppContext) -> InputConfig {
+        SHELL_LOCKED_CONFIG
     }
 
     fn allows_locked_ai_input(&self, _app: &AppContext) -> bool {
